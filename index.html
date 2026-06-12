@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Asia Speaking Game</title>
+    <style>
+        * { box-sizing: border-box; touch-action: manipulation; }
+        body {
+            font-family: 'Comic Sans MS', 'Chalkboard SE', 'Arial', sans-serif;
+            background-color: #f0f8ff;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .box {
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            width: 100%;
+            max-width: 500px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            border: 4px solid #ffcc00;
+        }
+
+        h1 { color: #e65100; font-size: 24px; margin-bottom: 5px; }
+        p { font-size: 16px; color: #555; }
+
+        select {
+            width: 100%;
+            padding: 12px;
+            font-size: 16px;
+            border-radius: 10px;
+            margin-bottom: 15px;
+            border: 2px solid #ccc;
+        }
+
+        .bubble {
+            background: #fdfdfd;
+            border: 4px solid #2196F3;
+            border-radius: 15px;
+            padding: 25px 15px;
+            margin: 15px 0;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            min-height: 120px;
+            align-items: center;
+        }
+
+        /* Strict single word states */
+        .word-span {
+            font-size: 26px;
+            font-weight: bold;
+            color: #888888; /* Unread words are gray */
+            padding: 4px 8px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            border: 2px solid transparent;
+        }
+
+        /* Yellow highlight for the EXACT word the student must say right now */
+        .word-span.current-target {
+            color: #000000;
+            background-color: #fff59d; 
+            border: 2px dashed #ff9800;
+        }
+
+        /* Green color ONLY when this exact word is successfully spoken */
+        .word-span.spoken-correctly {
+            color: white !important;
+            background-color: #4CAF50 !important; 
+            border: 2px solid #4CAF50 !important;
+            transform: scale(1.05);
+        }
+
+        .mic-indicator {
+            font-size: 16px;
+            font-weight: bold;
+            color: #757575;
+            margin-bottom: 10px;
+            min-height: 24px;
+        }
+
+        .listening {
+            color: #e91e63;
+        }
+
+        .btn {
+            background-color: #e91e63;
+            color: white;
+            border: none;
+            padding: 15px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 30px;
+            width: 90%;
+            margin: 10px auto;
+            display: block;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #c2185b;
+        }
+        .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2185b; }
+        .btn-green { background-color: #4CAF50; box-shadow: 0 4px 0 #2e7d32; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div class="box" id="step1">
+    <h1>🗣️ Asia Speaking Game</h1>
+    <p>Choose your country and place:</p>
+    
+    <select id="co" onchange="changePlace()">
+        <option value="the Philippines">the Philippines 🇵🇭</option>
+        <option value="India">India 🇮🇳</option>
+        <option value="Japan">Japan 🇯🇵</option>
+        <option value="South Korea">South Korea 🇰🇷</option>
+        <option value="Thailand">Thailand 🇹🇭</option>
+    </select>
+
+    <select id="pl"></select>
+
+    <button class="btn btn-green" onclick="start()">START GAME 🚀</button>
+</div>
+
+<div class="box hidden" id="step2">
+    <p id="who" style="font-weight: bold; font-size: 20px; color: #2196F3; margin: 0;"></p>
+    
+    <div class="bubble" id="text-box"></div>
+    
+    <div id="mic-status" class="mic-indicator">Click the button below to start.</div>
+
+    <button class="btn" id="action-btn" onclick="toggleMic()">🎤 CLICK TO SPEAK</button>
+    <button class="btn btn-green hidden" id="next-btn" onclick="next()">NEXT SENTENCE ➡️</button>
+</div>
+
+<div class="box hidden" id="step3">
+    <h1>🎉 Finish! 🎉</h1>
+    <p>Great job practicing your speaking!</p>
+    <div style="font-size: 50px; margin: 15px 0;">⭐⭐⭐⭐⭐</div>
+    <button class="btn btn-green" onclick="location.reload()">PLAY AGAIN 🔄</button>
+</div>
+
+<script>
+    const map = {
+        "the Philippines": ["the Chocolate Hills", "Boracay Beach", "Manila Ocean Park"],
+        "India": ["the Taj Mahal", "the Golden Temple", "the Lotus Temple"],
+        "Japan": ["Mount Fuji", "Tokyo Disneyland", "Osaka Castle"],
+        "South Korea": ["Gyeongbokgung Palace", "N Seoul Tower", "Jeju Island"],
+        "Thailand": ["the Grand Palace", "Chiang Mai Temple", "Phuket Beach"]
+    };
+
+    function changePlace() {
+        const pSel = document.getElementById('pl');
+        pSel.innerHTML = "";
+        map[document.getElementById('co').value].forEach(place => {
+            let o = document.createElement('option');
+            o.value = place; o.innerText = place;
+            pSel.appendChild(o);
+        });
+    }
+    changePlace();
+
+    let lines = [];
+    let idx = 0;
+    
+    // Strict tracking indexes
+    let currentWordOrderIndex = 0; 
+    let cleanTargetWords = []; 
+    
+    let recognition = null;
+    let isListening = false;
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+    }
+
+    function start() {
+        let c = document.getElementById('co').value;
+        let p = document.getElementById('pl').value;
+
+        lines = [
+            { name: "Person A 🧑‍🚀", raw: ["Do", "you", "know", c, "?"] },
+            { name: "Person B 👩‍🎨", raw: ["Yes!", c, "is", "a", "country", "in", "Asia."] },
+            { name: "Person A 🧑‍🚀", raw: ["What", "famous", "place", "is", "in", c, "?"] },
+            { name: "Person B 👩‍🎨", raw: [p, "is", "a", "famous", "place", "in", c, "."] },
+            { name: "Person A 🧑‍🚀", raw: ["Wow!", "I", "want", "to", "visit", "it."] }
+        ];
+
+        document.getElementById('step1').classList.add('hidden');
+        document.getElementById('step2').classList.remove('hidden');
+        loadSentence();
+    }
+
+    function loadSentence() {
+        currentWordOrderIndex = 0;
+        cleanTargetWords = [];
+        isListening = false;
+        
+        document.getElementById('who').innerText = lines[idx].name;
+        document.getElementById('next-btn').classList.add('hidden');
+        document.getElementById('action-btn').classList.remove('hidden');
+        resetMicButton();
+
+        const textBox = document.getElementById('text-box');
+        textBox.innerHTML = "";
+
+        // Break down elements strictly
+        lines[idx].raw.forEach((word, wordIdx) => {
+            let span = document.createElement('span');
+            span.className = "word-span";
+            span.innerText = word;
+            span.id = `w-${wordIdx}`;
+            textBox.appendChild(span);
+
+            let clean = word.toLowerCase().replace(/[.,!?]/g, "").trim();
+            if (clean !== "") {
+                cleanTargetWords.push({ id: `w-${wordIdx}`, text: clean });
+            }
+        });
+
+        // Set the very first target highlight rule instantly
+        highlightTargetWord();
+    }
+
+    function highlightTargetWord() {
+        // Clear all targets first
+        cleanTargetWords.forEach(w => {
+            document.getElementById(w.id).classList.remove('current-target');
+        });
+
+        // Highlight only the active sequential word index
+        if (currentWordOrderIndex < cleanTargetWords.length) {
+            let targetElement = document.getElementById(cleanTargetWords[currentWordOrderIndex].id);
+            targetElement.classList.add('current-target');
+        }
+    }
+
+    function toggleMic() {
+        if (!recognition) return;
+        if (!isListening) {
+            try { recognition.start(); } catch(e) {}
+        } else {
+            recognition.stop();
+        }
+    }
+
+    if (recognition) {
+        recognition.onstart = function() {
+            isListening = true;
+            const btn = document.getElementById('action-btn');
+            btn.innerHTML = "🛑 STOP LISTENING";
+            btn.style.backgroundColor = "#f44336";
+            document.getElementById('mic-status').className = "mic-indicator listening";
+            document.getElementById('mic-status').innerText = "🎤 Listening... Say the yellow word!";
+        };
+
+        recognition.onend = function() {
+            isListening = false;
+            if (currentWordOrderIndex < cleanTargetWords.length) {
+                resetMicButton();
+            }
+        };
+
+        recognition.onresult = function(event) {
+            let latestTranscript = "";
+            for (let i = event.resultIndex; i < event.results.length; ++i) {
+                latestTranscript += event.results[i][0].transcript;
+            }
+            
+            let spokenTokens = latestTranscript.toLowerCase().split(/\s+/);
+
+            if (currentWordOrderIndex < cleanTargetWords.length) {
+                let activeTarget = cleanTargetWords[currentWordOrderIndex];
+                
+                // Scan the spoken phrase stream specifically for the single active target word
+                for (let token of spokenTokens) {
+                    if (token === activeTarget.text || token.includes(activeTarget.text) || activeTarget.text.includes(token)) {
+                        
+                        // Success! Turn ONLY this single word green
+                        let wordElement = document.getElementById(activeTarget.id);
+                        wordElement.classList.remove('current-target');
+                        wordElement.classList.add('spoken-correctly');
+                        
+                        // Move to next word order sequence
+                        currentWordOrderIndex++;
+                        highlightTargetWord();
+                        break;
+                    }
+                }
+            }
+
+            // Lock verification loop when sentence is complete
+            if (currentWordOrderIndex >= cleanTargetWords.length) {
+                recognition.stop();
+                document.getElementById('action-btn').classList.add('hidden');
+                document.getElementById('next-btn').classList.remove('hidden');
+                document.getElementById('mic-status').className = "mic-indicator";
+                document.getElementById('mic-status').innerText = "🎉 Great job! Click NEXT.";
+                document.getElementById('mic-status').style.color = "#4CAF50";
+            }
+        };
+    }
+
+    function resetMicButton() {
+        const btn = document.getElementById('action-btn');
+        btn.innerHTML = "🎤 CLICK TO SPEAK";
+        btn.style.backgroundColor = "#e91e63";
+        document.getElementById('mic-status').className = "mic-indicator";
+        document.getElementById('mic-status').innerText = "Press the button and say the yellow word.";
+    }
+
+    function next() {
+        idx++;
+        if(idx < lines.length) {
+            loadSentence();
+        } else {
+            document.getElementById('step2').classList.add('hidden');
+            document.getElementById('step3').classList.remove('hidden');
+        }
+    }
+</script>
+
+</body>
+</html>
